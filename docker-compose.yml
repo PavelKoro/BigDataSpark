@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16.4
+    container_name: lab2-postgres
+    environment:
+      POSTGRES_DB: salesdb
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+    ports:
+      - "5434:5432"
+    volumes:
+      - "./исходные данные:/csv:ro"
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - pg-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lab -d salesdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: lab2-clickhouse
+    environment:
+      CLICKHOUSE_DB: marts
+      CLICKHOUSE_USER: lab
+      CLICKHOUSE_PASSWORD: lab
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - ./clickhouse-init:/docker-entrypoint-initdb.d:ro
+      - ch-volume:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client -u lab --password lab -q 'EXISTS TABLE marts.mart_quality' | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  spark:
+    build: ./spark
+    image: lab2-pyspark:3.5.3
+    container_name: lab2-spark
+    command: ["sleep", "infinity"]
+    environment:
+      PG_URL: jdbc:postgresql://postgres:5432/salesdb
+      PG_USER: lab
+      PG_PASSWORD: lab
+      CH_URL: jdbc:clickhouse://clickhouse:8123/marts
+      CH_HTTP: http://clickhouse:8123/
+      CH_USER: lab
+      CH_PASSWORD: lab
+    volumes:
+      - ./app:/opt/app:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+
+volumes:
+  pg-volume:
+  ch-volume:
